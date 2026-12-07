@@ -1,0 +1,18 @@
+services:
+  cowork-meet-ab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "19421:8000"
+    environment:
+      COWORK_AB_HOST: "0.0.0.0"
+      COWORK_AB_PORT: "8000"
+      COWORK_AB_DB_PATH: "/tmp/cowork_meet_ab.sqlite3"
+      COWORK_AB_POLICY_PATH: "/app/configs/cowork_ab_policy.json"
+      COWORK_AB_LAYERS_PATH: "/app/configs/meeting_layers.json"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3

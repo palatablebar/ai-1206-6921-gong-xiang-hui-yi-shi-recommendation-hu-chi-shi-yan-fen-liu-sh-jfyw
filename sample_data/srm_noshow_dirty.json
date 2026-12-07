@@ -1,0 +1,75 @@
+{
+  "dataset_name": "srm_noshow_dirty",
+  "telemetry_batches": [
+    {
+      "experiment_id": "exp_capacity_split_v1",
+      "layer_id": "layer_room_rank",
+      "arms": [
+        {
+          "arm_id": "control",
+          "observed_count": 480,
+          "expected_ratio": 0.5
+        },
+        {
+          "arm_id": "treatment",
+          "observed_count": 492,
+          "expected_ratio": 0.5
+        }
+      ],
+      "control_noshow_series": [
+        0.04, 0.05, 0.03, 0.06, 0.04, 0.05
+      ],
+      "treatment_noshow_series": [
+        0.04, 0.04, 0.04, 0.04, 0.04, 0.04
+      ],
+      "control_noshow_rate": 0.045,
+      "treatment_noshow_rate": 0.04,
+      "cancel_rate": 0.11,
+      "overtime_occupancy_rate": 0.06,
+      "sample_count": 492,
+      "cohort": {
+        "cohort_id": "cohort_huddle_healthy",
+        "control_requests": 480,
+        "control_bookings": 210,
+        "treatment_requests": 492,
+        "treatment_bookings": 244,
+        "control_logits": [5.2, 1.1, -0.4],
+        "treatment_logits": [5.7, 1.3, -0.6]
+      }
+    },
+    {
+      "experiment_id": "exp_neural_proximity_v2",
+      "layer_id": "layer_room_rank",
+      "arms": [
+        {
+          "arm_id": "control",
+          "observed_count": 620,
+          "expected_ratio": 0.5
+        },
+        {
+          "arm_id": "treatment",
+          "observed_count": 380,
+          "expected_ratio": 0.5
+        }
+      ],
+      "control_noshow_series": [
+        0.06, 0.07, 0.08, 0.06, 0.07, 0.06
+      ],
+      "treatment_noshow_series": [
+        0.31, 0.34, 0.32, 0.35, 0.33, 0.34
+      ],
+      "cancel_rate": 0.27,
+      "overtime_occupancy_rate": 0.19,
+      "sample_count": 380,
+      "cohort": {
+        "cohort_id": "cohort_boardroom_degraded",
+        "control_requests": 620,
+        "control_bookings": 265,
+        "treatment_requests": 380,
+        "treatment_bookings": 141,
+        "control_logits": [-450.0, 2.0, 480.0],
+        "treatment_logits": [-490.0, -10.0, 495.0]
+      }
+    }
+  ]
+}

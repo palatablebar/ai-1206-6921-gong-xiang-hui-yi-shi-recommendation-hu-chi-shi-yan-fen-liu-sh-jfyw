@@ -1,0 +1,94 @@
+{
+  "revision_tag": "2026.12.06-r1",
+  "layers": [
+    {
+      "rule_id": "rule_baseline_global",
+      "layer_id": "layer_baseline",
+      "experiment_id": "exp_baseline_v1",
+      "tier": "BASELINE_FALLBACK",
+      "mutex_domain": "global_fallback",
+      "salt": "cowork_baseline_2026",
+      "priority_weight": 10,
+      "bucket_start": 0,
+      "bucket_end": 1000,
+      "start_utc": "2026-01-01T00:00:00Z",
+      "end_utc": "2027-01-01T00:00:00Z",
+      "strategy": "heuristic_proximity_rank",
+      "expected_split": {
+        "control": 1.0
+      }
+    },
+    {
+      "rule_id": "rule_rank_affinity_mutex",
+      "layer_id": "layer_room_rank",
+      "experiment_id": "exp_neural_proximity_v2",
+      "tier": "MUTEX_DOMAIN_EXCLUSIVE",
+      "mutex_domain": "room_ranking_core",
+      "salt": "salt_rank_core_v2",
+      "priority_weight": 80,
+      "bucket_start": 0,
+      "bucket_end": 500,
+      "start_utc": "2026-11-01T00:00:00+08:00",
+      "end_utc": "2026-12-31T23:59:59Z",
+      "strategy": "walk_distance_av_affinity_v2",
+      "expected_split": {
+        "control": 0.5,
+        "treatment": 0.5
+      }
+    },
+    {
+      "rule_id": "rule_rank_smart_split_mutex",
+      "layer_id": "layer_room_rank",
+      "experiment_id": "exp_capacity_split_v1",
+      "tier": "MUTEX_DOMAIN_EXCLUSIVE",
+      "mutex_domain": "room_ranking_core",
+      "salt": "salt_rank_core_v2",
+      "priority_weight": 65,
+      "bucket_start": 500,
+      "bucket_end": 1000,
+      "start_utc": "2026-11-01T00:00:00+08:00",
+      "end_utc": "2026-12-31T23:59:59Z",
+      "strategy": "capacity_slack_penalized_v1",
+      "expected_split": {
+        "control": 0.5,
+        "treatment": 0.5
+      }
+    },
+    {
+      "rule_id": "rule_checkin_nudge_ortho",
+      "layer_id": "layer_checkin_nudge",
+      "experiment_id": "exp_checkin_10m_nudge",
+      "tier": "ORTHOGONAL_LAYER",
+      "mutex_domain": "checkin_nudge_ortho",
+      "salt": "salt_nudge_ortho_v3",
+      "priority_weight": 50,
+      "bucket_start": 100,
+      "bucket_end": 700,
+      "start_utc": "2026-11-15T00:00:00Z",
+      "end_utc": "2026-12-25T00:00:00Z",
+      "strategy": "im_checkin_release_10min",
+      "expected_split": {
+        "control": 0.4,
+        "treatment": 0.6
+      }
+    },
+    {
+      "rule_id": "rule_buffer_pad_ortho",
+      "layer_id": "layer_turnover_buffer",
+      "experiment_id": "exp_av_warmup_buffer_5m",
+      "tier": "ORTHOGONAL_LAYER",
+      "mutex_domain": "turnover_buffer_ortho",
+      "salt": "salt_buffer_ortho_v1",
+      "priority_weight": 40,
+      "bucket_start": 200,
+      "bucket_end": 800,
+      "start_utc": "2026-11-15T08:00:00+08:00",
+      "end_utc": "2026-12-28T00:00:00Z",
+      "strategy": "av_room_5m_turnover_buffer",
+      "expected_split": {
+        "control": 0.5,
+        "treatment": 0.5
+      }
+    }
+  ]
+}

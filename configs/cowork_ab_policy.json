@@ -1,0 +1,41 @@
+{
+  "policy_id": "cowork_meet_guard_2026q4",
+  "version": 1,
+  "allowed_campuses": [
+    "BJ-HQ",
+    "SH-PUDONG",
+    "SZ-NANSHAN",
+    "HZ-XIHU",
+    "CD-GAOXIN"
+  ],
+  "total_buckets": 1000,
+  "srm": {
+    "alpha": 0.001,
+    "min_total_samples": 100
+  },
+  "guardrails": {
+    "max_noshow_rate": 0.16,
+    "max_noshow_delta_over_control": 0.035,
+    "max_cancel_rate": 0.24,
+    "max_overtime_occupancy_rate": 0.14,
+    "min_samples_for_trip": 80,
+    "consecutive_watch_limit": 2,
+    "variance_eps": 1e-12
+  },
+  "ood_guard": {
+    "temperature": 1.45,
+    "free_energy_threshold": -2.35,
+    "max_headcount_allowed": 500,
+    "min_duration_minutes": 15,
+    "max_duration_minutes": 480,
+    "max_lead_time_hours": 720,
+    "blocked_requester_tiers": [
+      "external_bot",
+      "shadow_replay"
+    ]
+  },
+  "uplift": {
+    "confidence_z": 1.959963984540054,
+    "min_control_rate_for_relative": 1e-9
+  }
+}

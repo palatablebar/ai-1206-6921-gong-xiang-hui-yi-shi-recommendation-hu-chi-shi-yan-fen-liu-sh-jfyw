@@ -1,0 +1,81 @@
+{
+  "dataset_name": "uplift_overlap_dirty",
+  "cohorts": [
+    {
+      "cohort_id": "cohort_townhall_normal",
+      "control_requests": 150,
+      "control_bookings": 54,
+      "treatment_requests": 150,
+      "treatment_bookings": 69,
+      "control_logits": [4.1, 0.9, -1.2],
+      "treatment_logits": [4.8, 1.0, -1.4]
+    },
+    {
+      "cohort_id": "cohort_empty_treatment",
+      "control_requests": 80,
+      "control_bookings": 24,
+      "treatment_requests": 0,
+      "treatment_bookings": 0
+    },
+    {
+      "cohort_id": "cohort_zero_conversion_ctrl",
+      "control_requests": 60,
+      "control_bookings": 0,
+      "treatment_requests": 60,
+      "treatment_bookings": 4
+    },
+    {
+      "cohort_id": "cohort_extreme_logits_500",
+      "control_requests": 95,
+      "control_bookings": 38,
+      "treatment_requests": 95,
+      "treatment_bookings": 48,
+      "control_logits": [-500.0, 0.0, 500.0],
+      "treatment_logits": [-480.0, 120.0, 500.0]
+    }
+  ],
+  "candidate_layers": [
+    {
+      "rule_id": "rule_win_overlap_a",
+      "layer_id": "layer_room_rank",
+      "experiment_id": "exp_overlap_alpha",
+      "tier": "MUTEX_DOMAIN_EXCLUSIVE",
+      "mutex_domain": "room_ranking_core",
+      "salt": "salt_rank_core_v2",
+      "priority_weight": 75,
+      "bucket_start": 100,
+      "bucket_end": 400,
+      "start_utc": "2026-12-06T00:00:00Z",
+      "end_utc": "2026-12-06T12:00:00Z",
+      "strategy": "walk_distance_v1"
+    },
+    {
+      "rule_id": "rule_win_overlap_b",
+      "layer_id": "layer_room_rank",
+      "experiment_id": "exp_overlap_beta",
+      "tier": "MUTEX_DOMAIN_EXCLUSIVE",
+      "mutex_domain": "room_ranking_core",
+      "salt": "salt_rank_core_v2",
+      "priority_weight": 60,
+      "bucket_start": 300,
+      "bucket_end": 600,
+      "start_utc": "2026-12-06T16:00:00+08:00",
+      "end_utc": "2026-12-07T00:00:00+08:00",
+      "strategy": "av_priority_v2"
+    },
+    {
+      "rule_id": "rule_win_adjacent_c",
+      "layer_id": "layer_room_rank",
+      "experiment_id": "exp_adjacent_gamma",
+      "tier": "MUTEX_DOMAIN_EXCLUSIVE",
+      "mutex_domain": "room_ranking_core",
+      "salt": "salt_rank_core_v2",
+      "priority_weight": 55,
+      "bucket_start": 100,
+      "bucket_end": 250,
+      "start_utc": "2026-12-06T20:00:00+08:00",
+      "end_utc": "2026-12-07T04:00:00+08:00",
+      "strategy": "clean_handover_v1"
+    }
+  ]
+}
