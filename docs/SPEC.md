@@ -30,3 +30,15 @@
 ## 5. 事务乐观锁与台账快照 (`meet_exp_registry`, `cowork_ab_ledger`)
 - **乐观锁**：`BEGIN IMMEDIATE` 下校验 `expected_version == active_version`，失配抛 `StaleRevisionError`（HTTP 409）。
 - **哈希链与原子导出**：每条凭证以 `GENESIS_HASH = "0" * 64` 起链计算 `sha256(canonical_json)`；导出经同目录临时文件 `fsync` 后通过 `os.replace` 原子替换目标文件。
+
+## 6. 分流边界、比例归臂、回执与批次粘性 (`shunt_boundary`, `room_req_router`, `router_app`)
+- **分流边界（随机化单元）**：边界粒度取值即 `LayerHashSpec.hash_unit`：`requester_id` / `request_id` / `campus_dept` / `campus_id` / `campus_time_cell` / `campus_floor_time_cell` / `campus_room_tier_time_cell` / `batch_key`。时段键按 UTC epoch 对齐到 `time_cell_minutes`（默认 30 分钟）网格，竞争组键为 `campus_id|aligned_cell_iso`（可再叠加 `floor_zone` / `room_size_tier`）。
+- **边界选择依据**：
+  - 房源竞争约束：`mutex_domain ∈ policy.sharding.contention_domains`（默认 `room_ranking_core`）或 `strategy` 命中 `contention_keywords`，或规则/层覆盖显式 `sharding.contention=true` 的实验，其处理会改变共享房源推荐，**禁止按人分流**（`PERSON_LEVEL_REJECTED_FOR_CONTENTION`），默认边界为 `campus_time_cell`——同园区同一时段的争抢请求整组同臂，消除串组。
+  - 可用样本约束：`BoundarySampleInventory` 可由台账历史归臂记录或请求上下文构建，给出各候选粒度的去重簇数；当 `campus_id` 簇数 `< campus_min_clusters`（默认 4）时判定整园区分流 `CAMPUS_MODE_SAMPLE_INADEQUATE`，回落到 `campus_time_cell`（簇数多一个数量级，小流量试验也能凑齐对照）；单元数低于 `min_clusters` 时输出 `SAMPLE_BELOW_THRESHOLD_DEGRADED` 但不阻断分流。非竞争实验（如签到提醒正交层）保持 `requester_id`。
+  - 选择优先级：规则 `sharding.boundary_mode` > `policy.sharding.layer_overrides[layer_id]` > 竞争默认 `contention_mode` > 非竞争 `default_mode`；每次决策输出全部候选评估与原因码。
+- **按规则比例归臂**：命中规则的桶 `b ∈ [bucket_start, bucket_end)` 后，将规则桶区间按 `expected_split` 权重以最大余数法划分为连续臂槽位 `[arm_slot_start, arm_slot_end)`（覆盖整个门区间，实际比例与配置偏差 ≤ 1 桶），`bucket` 落入哪个槽位即归该臂；空 split 退化为单臂 `control`。同一边界键 + 同一规则版本必然得到同一桶与同一臂。
+- **回执**：分流入口（`RoomRoutingOrchestrator.route_meeting_request` / `POST /api/router/receipt` / `POST /api/pipeline/route`）对每个请求出具 `receipt`（`AssignmentReceipt.to_dict()`），含 `receipt_id`、`version_id`、`config_hash`、`experiment_id`、`rule_id`、`arm`/`arm_index`/`arm_ratio`、`bucket`、`boundary` 决策、`arm_assignment`、`ledger_seq_no`/`ledger_entry_id`/`ledger_entry_hash` 与 `version_consistent`（回执哈希版本必须等于台账行 `config_hash`）。
+- **台账可查实际归臂**：每条 `ROUTE_ASSIGNMENT` 载荷持久化 `receipt_id`、`arm`、`arm_ratio`、`boundary`（含 `selected_mode`/`entity_key`/候选评估）、`version_id` 与 `layer_boundaries`；`GET /api/ledger/assignments` 与 `orch.query_assignments(...)` 支持按 `experiment_id/arm/request_id/batch_key/version_id/config_hash/layer_id` 过滤，`GET /api/receipts?receipt_id=` 可查回执。
+- **同批重试粘性**：请求体的 `batch_key/batch_id/idempotency_key/booking_id/...`（`BATCH_KEY_FIELDS`）、`retry_of*` 引用与稳定 `request_id` 构成粘性查找键；`assignment_sticky` SQLite 表以 `BEGIN IMMEDIATE` 原子认领，首次归臂的完整回执与版本落库。同批重试（即使换新 `request_id`）复用首次 `arm/bucket/version/config_hash`，追加一条 `STICKY_BATCH_REPLAY_OF_SEQ_*` 台账行（盖**原始版本**哈希）并出具带 `sticky_replay=true`、`original_receipt_id` 的重试回执；粘性记录跨进程重启有效。
+- **发版并发版本隔离**：每次路由在入口一次性钉住 `active ExperimentRevision`（`version_id + config_hash + policy + layers` 快照），边界配置、哈希规格、臂比例、守卫策略、回执与台账行全部派生自该快照；发版提交只切换 registry head 并广播缓存失效，不改变在途请求所用快照。发版后**新批次**按新版本规则归臂（新 `receipt_id`/新哈希）；旧批次重试仍回放旧版本，回执与台账行永不跨版混用。进程内以 `RLock` 串行化「粘性查询 → 哈希链追加 → 粘性认领」临界区，配合 SQLite 事务保证并发下哈希链完整、回执-台账版本配对一致。

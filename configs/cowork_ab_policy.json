@@ -37,5 +37,43 @@
   "uplift": {
     "confidence_z": 1.959963984540054,
     "min_control_rate_for_relative": 1e-9
+  },
+  "sharding": {
+    "default_mode": "requester_id",
+    "contention_mode": "campus_time_cell",
+    "time_cell_minutes": 30,
+    "contention_domains": [
+      "room_ranking_core"
+    ],
+    "contention_keywords": [
+      "affinity",
+      "capacity_slack",
+      "room_rank",
+      "recommend",
+      "walk_distance",
+      "proximity"
+    ],
+    "min_clusters": 2,
+    "min_samples_per_arm": 1,
+    "campus_min_clusters": 4,
+    "layer_overrides": {
+      "layer_room_rank": {
+        "boundary_mode": "campus_time_cell",
+        "contention": true,
+        "time_cell_minutes": 30
+      },
+      "layer_checkin_nudge": {
+        "boundary_mode": "requester_id",
+        "contention": false
+      },
+      "layer_turnover_buffer": {
+        "boundary_mode": "requester_id",
+        "contention": false
+      },
+      "layer_baseline": {
+        "boundary_mode": "requester_id",
+        "contention": false
+      }
+    }
   }
 }

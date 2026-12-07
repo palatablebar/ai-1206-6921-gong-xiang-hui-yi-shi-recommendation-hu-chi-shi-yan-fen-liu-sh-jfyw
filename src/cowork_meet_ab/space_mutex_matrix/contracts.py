@@ -36,6 +36,7 @@ class ExperimentLayerRule:
     strategy: str
     expected_split: dict[str, float] = field(default_factory=dict)
     enabled: bool = True
+    sharding: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ExperimentLayerRule:
@@ -56,6 +57,7 @@ class ExperimentLayerRule:
             strategy=str(raw.get("strategy", "baseline_rank")),
             expected_split={str(k): float(v) for k, v in (raw.get("expected_split") or {}).items()},
             enabled=bool(raw.get("enabled", True)),
+            sharding=dict(raw.get("sharding") or {}),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -74,6 +76,7 @@ class ExperimentLayerRule:
             "strategy": self.strategy,
             "expected_split": dict(self.expected_split),
             "enabled": self.enabled,
+            "sharding": dict(self.sharding),
         }
 
 

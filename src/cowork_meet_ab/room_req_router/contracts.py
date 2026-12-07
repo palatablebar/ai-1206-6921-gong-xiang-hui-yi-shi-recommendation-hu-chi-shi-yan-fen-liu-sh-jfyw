@@ -62,6 +62,7 @@ class RawRoomRequest:
     requester_tier: str = "standard_staff"
     lead_time_hours: float = 2.0
     requester_noshow_rate: float = 0.03
+    batch_key: str = ""
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> RawRoomRequest:
@@ -81,6 +82,7 @@ class RawRoomRequest:
             requester_tier=str(payload.get("requester_tier", "standard_staff")),
             lead_time_hours=float(payload.get("lead_time_hours", 2.0)),
             requester_noshow_rate=float(payload.get("requester_noshow_rate", 0.03)),
+            batch_key=str(payload.get("batch_key") or payload.get("batch_id") or ""),
         )
 
 
@@ -104,6 +106,7 @@ class CleanedRoomRequest:
     requester_noshow_rate: float
     valid: bool
     diagnostic_codes: tuple[str, ...] = field(default_factory=tuple)
+    batch_key: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -125,7 +128,22 @@ class CleanedRoomRequest:
             "requester_noshow_rate": self.requester_noshow_rate,
             "valid": self.valid,
             "diagnostic_codes": list(self.diagnostic_codes),
+            "batch_key": self.batch_key,
         }
+
+
+SUPPORTED_HASH_UNITS: frozenset[str] = frozenset(
+    {
+        "requester_id",
+        "request_id",
+        "campus_dept",
+        "campus_id",
+        "campus_time_cell",
+        "campus_floor_time_cell",
+        "campus_room_tier_time_cell",
+        "batch_key",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -134,12 +152,16 @@ class LayerHashSpec:
     salt: str
     total_buckets: int = 1000
     hash_unit: str = "requester_id"
+    time_cell_minutes: int = 30
+    slot_time_utc: str = ""
 
     def __post_init__(self) -> None:
         if self.total_buckets <= 0:
             raise ValueError("total_buckets must be positive")
-        if self.hash_unit not in {"requester_id", "request_id", "campus_dept", "campus_id"}:
+        if self.hash_unit not in SUPPORTED_HASH_UNITS:
             raise ValueError(f"unsupported hash_unit: {self.hash_unit}")
+        if self.time_cell_minutes <= 0:
+            raise ValueError("time_cell_minutes must be positive")
 
 
 @dataclass(frozen=True)

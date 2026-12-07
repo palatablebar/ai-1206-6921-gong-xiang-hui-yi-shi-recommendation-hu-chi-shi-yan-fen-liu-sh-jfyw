@@ -141,6 +141,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_exp = sub.add_parser("export-ledger", help="Atomically export ledger JSON snapshot")
     p_exp.add_argument("--output", required=True)
+
+    p_q = sub.add_parser("assignments", help="Query actual arm assignments from the hash-chain ledger")
+    p_q.add_argument("--experiment-id", default=None)
+    p_q.add_argument("--arm", default=None)
+    p_q.add_argument("--request-id", default=None)
+    p_q.add_argument("--batch-key", default=None)
+    p_q.add_argument("--version-id", type=int, default=None)
+    p_q.add_argument("--config-hash", default=None)
+    p_q.add_argument("--layer-id", default=None)
+    p_q.add_argument("--limit", type=int, default=500)
     return parser
 
 
@@ -206,6 +216,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "export-ledger":
         receipt = orch.export_ledger_snapshot(args.output)
         print(json.dumps(receipt, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.command == "assignments":
+        report = orch.query_assignments(
+            experiment_id=args.experiment_id,
+            arm=args.arm,
+            request_id=args.request_id,
+            batch_key=args.batch_key,
+            version_id=args.version_id,
+            config_hash=args.config_hash,
+            layer_id=args.layer_id,
+            limit=args.limit,
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0
 
     return 1

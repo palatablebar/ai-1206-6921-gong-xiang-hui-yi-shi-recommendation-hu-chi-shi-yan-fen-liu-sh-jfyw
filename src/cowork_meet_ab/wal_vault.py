@@ -90,6 +90,29 @@ class WalVault:
                     payload_json TEXT NOT NULL,
                     recorded_at_utc TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS assignment_sticky (
+                    sticky_key TEXT PRIMARY KEY,
+                    batch_key TEXT NOT NULL DEFAULT '',
+                    request_id TEXT NOT NULL DEFAULT '',
+                    receipt_id TEXT NOT NULL,
+                    version_id INTEGER NOT NULL,
+                    config_hash TEXT NOT NULL,
+                    experiment_id TEXT NOT NULL,
+                    rule_id TEXT NOT NULL DEFAULT '',
+                    layer_id TEXT NOT NULL DEFAULT '',
+                    hash_unit TEXT NOT NULL,
+                    entity_key TEXT NOT NULL,
+                    boundary_mode TEXT NOT NULL,
+                    bucket INTEGER NOT NULL,
+                    arm TEXT NOT NULL,
+                    arm_index INTEGER NOT NULL DEFAULT 0,
+                    arm_ratio REAL NOT NULL DEFAULT 0.0,
+                    effective_strategy TEXT NOT NULL DEFAULT '',
+                    receipt_json TEXT NOT NULL DEFAULT '{}',
+                    ledger_seq_no INTEGER,
+                    ledger_entry_id TEXT NOT NULL DEFAULT '',
+                    created_at_utc TEXT NOT NULL
+                );
                 """
             )
             conn.commit()
@@ -261,3 +284,102 @@ class WalVault:
                 item["payload"] = json.loads(item.pop("payload_json"))
                 result.append(item)
             return result
+
+    # ------------------------------------------------------------------ sticky batch assignments
+    def get_sticky_assignment(self, sticky_key: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM assignment_sticky WHERE sticky_key = ?",
+                (str(sticky_key),),
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def find_sticky_assignment(self, sticky_keys: list[str]) -> dict[str, Any] | None:
+        """Return the first existing sticky record for any of the lookup keys."""
+        for key in sticky_keys:
+            record = self.get_sticky_assignment(key)
+            if record is not None:
+                return record
+        return None
+
+    def claim_sticky_assignment(self, record: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """Atomically claim a sticky key.
+
+        Returns ``(canonical_record, inserted)``. When a concurrent retry/request
+        already claimed the same key, the winner's record is returned with
+        ``inserted=False`` so callers always replay the canonical arm/version.
+        """
+        ts = str(record.get("created_at_utc") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        receipt_json = record.get("receipt_json")
+        if receipt_json is None:
+            receipt_json = "{}"
+        if not isinstance(receipt_json, str):
+            receipt_json = json.dumps(receipt_json, ensure_ascii=False, sort_keys=True)
+        payload = {
+            "sticky_key": str(record["sticky_key"]),
+            "batch_key": str(record.get("batch_key", "")),
+            "request_id": str(record.get("request_id", "")),
+            "receipt_id": str(record["receipt_id"]),
+            "version_id": int(record["version_id"]),
+            "config_hash": str(record["config_hash"]),
+            "experiment_id": str(record["experiment_id"]),
+            "rule_id": str(record.get("rule_id", "")),
+            "layer_id": str(record.get("layer_id", "")),
+            "hash_unit": str(record["hash_unit"]),
+            "entity_key": str(record["entity_key"]),
+            "boundary_mode": str(record["boundary_mode"]),
+            "bucket": int(record["bucket"]),
+            "arm": str(record["arm"]),
+            "arm_index": int(record.get("arm_index", 0)),
+            "arm_ratio": float(record.get("arm_ratio", 0.0)),
+            "effective_strategy": str(record.get("effective_strategy", "")),
+            "receipt_json": receipt_json,
+            "ledger_seq_no": record.get("ledger_seq_no"),
+            "ledger_entry_id": str(record.get("ledger_entry_id", "")),
+            "created_at_utc": ts,
+        }
+        with self._connect(isolation_level=None) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                existing = conn.execute(
+                    "SELECT * FROM assignment_sticky WHERE sticky_key = ?",
+                    (payload["sticky_key"],),
+                ).fetchone()
+                if existing is not None:
+                    conn.execute("COMMIT")
+                    return dict(existing), False
+                conn.execute(
+                    """
+                    INSERT INTO assignment_sticky (
+                        sticky_key, batch_key, request_id, receipt_id, version_id,
+                        config_hash, experiment_id, rule_id, layer_id, hash_unit,
+                        entity_key, boundary_mode, bucket, arm, arm_index, arm_ratio,
+                        effective_strategy, receipt_json, ledger_seq_no,
+                        ledger_entry_id, created_at_utc
+                    ) VALUES (
+                        :sticky_key, :batch_key, :request_id, :receipt_id, :version_id,
+                        :config_hash, :experiment_id, :rule_id, :layer_id, :hash_unit,
+                        :entity_key, :boundary_mode, :bucket, :arm, :arm_index, :arm_ratio,
+                        :effective_strategy, :receipt_json, :ledger_seq_no,
+                        :ledger_entry_id, :created_at_utc
+                    )
+                    """,
+                    payload,
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+        return payload, True
+
+    def list_sticky_assignments(self, limit: int = 500) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM assignment_sticky ORDER BY rowid DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+            return [dict(r) for r in rows]

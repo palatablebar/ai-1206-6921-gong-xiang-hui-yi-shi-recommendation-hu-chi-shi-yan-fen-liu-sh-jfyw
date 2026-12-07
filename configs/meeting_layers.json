@@ -34,6 +34,12 @@
       "expected_split": {
         "control": 0.5,
         "treatment": 0.5
+      },
+      "sharding": {
+        "boundary_mode": "campus_time_cell",
+        "contention": true,
+        "time_cell_minutes": 30,
+        "reason": "same campus + same time cell competes for shared rooms; cluster-randomize the contention pool to avoid cross-arm contamination"
       }
     },
     {
@@ -52,6 +58,12 @@
       "expected_split": {
         "control": 0.5,
         "treatment": 0.5
+      },
+      "sharding": {
+        "boundary_mode": "campus_time_cell",
+        "contention": true,
+        "time_cell_minutes": 30,
+        "reason": "same contention pool as rule_rank_affinity_mutex; identical boundary salt/key space keeps the layer bucket stable across the two mutex gates"
       }
     },
     {

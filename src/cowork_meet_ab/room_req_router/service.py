@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from datetime import datetime, timezone
 from typing import Any
 
 from .contracts import (
@@ -18,6 +19,42 @@ from .contracts import (
 )
 
 INT_EXTRACT_RE = re.compile(r"^\s*([+-]?\d+)\s*(?:人|位|seats?|mins?|minutes?|分钟)?\s*$", re.IGNORECASE)
+
+
+def parse_utc_epoch(timestamp_str: str) -> float:
+    """Parses ISO-8601 timestamps (Z or explicit offset) into UTC epoch seconds."""
+    text = str(timestamp_str or "").strip()
+    if not text:
+        raise ValueError("empty utc timestamp")
+    if text.endswith("Z") or text.endswith("z"):
+        text = text[:-1] + "+00:00"
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).timestamp()
+
+
+def align_epoch_to_cell(epoch: float, cell_minutes: int) -> int:
+    """Floors a UTC epoch to the nearest aligned time-cell boundary."""
+    cell_seconds = max(1, int(cell_minutes)) * 60
+    return int(epoch // cell_seconds * cell_seconds)
+
+
+def aligned_cell_iso(timestamp_str: str, cell_minutes: int) -> str:
+    """Returns the UTC ISO label of the time cell containing ``timestamp_str``."""
+    epoch = parse_utc_epoch(timestamp_str)
+    aligned = align_epoch_to_cell(epoch, cell_minutes)
+    return datetime.fromtimestamp(aligned, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def resolve_time_cell_label(cleaned: CleanedRoomRequest, cell_minutes: int, slot_time_utc: str = "") -> str:
+    raw_slot = slot_time_utc or cleaned.slot_start_utc
+    if raw_slot:
+        try:
+            return aligned_cell_iso(raw_slot, cell_minutes)
+        except (ValueError, TypeError):
+            pass
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _normalize_text(raw: Any) -> str:
@@ -175,9 +212,16 @@ class RoomReqRouterService:
             requester_noshow_rate=noshow_rate,
             valid=is_valid,
             diagnostic_codes=tuple(diagnostics),
+            batch_key=_normalize_text(getattr(req, "batch_key", "")),
         )
 
-    def resolve_hash_entity(self, cleaned: CleanedRoomRequest, hash_unit: str) -> str:
+    def resolve_hash_entity(
+        self,
+        cleaned: CleanedRoomRequest,
+        hash_unit: str,
+        time_cell_minutes: int = 30,
+        slot_time_utc: str = "",
+    ) -> str:
         if hash_unit == "requester_id":
             return cleaned.requester_id
         if hash_unit == "request_id":
@@ -186,10 +230,25 @@ class RoomReqRouterService:
             return cleaned.campus_id
         if hash_unit == "campus_dept":
             return f"{cleaned.campus_id}:{cleaned.dept_code}"
+        if hash_unit == "batch_key":
+            batch = str(getattr(cleaned, "batch_key", "") or "")
+            return batch or cleaned.requester_id
+        cell_label = resolve_time_cell_label(cleaned, time_cell_minutes, slot_time_utc)
+        if hash_unit == "campus_time_cell":
+            return f"{cleaned.campus_id}|{cell_label}"
+        if hash_unit == "campus_floor_time_cell":
+            return f"{cleaned.campus_id}|{cleaned.floor_zone}|{cell_label}"
+        if hash_unit == "campus_room_tier_time_cell":
+            return f"{cleaned.campus_id}|{cleaned.room_size_tier.value}|{cell_label}"
         raise ValueError(f"unsupported hash_unit: {hash_unit}")
 
     def compute_bucket(self, cleaned: CleanedRoomRequest, spec: LayerHashSpec) -> BucketAllocation:
-        entity_key = self.resolve_hash_entity(cleaned, spec.hash_unit)
+        entity_key = self.resolve_hash_entity(
+            cleaned,
+            spec.hash_unit,
+            time_cell_minutes=spec.time_cell_minutes,
+            slot_time_utc=spec.slot_time_utc,
+        )
         payload = f"{spec.salt}|{spec.layer_id}|{entity_key}".encode("utf-8")
         digest = hashlib.sha256(payload).digest()
         raw_int = int.from_bytes(digest[:8], byteorder="big", signed=False)

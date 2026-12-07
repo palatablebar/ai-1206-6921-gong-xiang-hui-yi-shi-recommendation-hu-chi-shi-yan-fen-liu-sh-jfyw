@@ -6,7 +6,7 @@ import os
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from cowork_meet_ab.meet_exp_registry.contracts import StaleRevisionError
 from cowork_meet_ab.room_guard_eval.contracts import GuardEvalInput
@@ -21,7 +21,11 @@ ROUTE_MANIFEST = [
     {"method": "GET", "path": "/routes", "description": "Available API endpoint manifest"},
     {"method": "GET", "path": "/api/registry/active", "description": "Active experiment policy revision"},
     {"method": "GET", "path": "/api/ledger/entries", "description": "Ledger entries and hash-chain status"},
+    {"method": "GET", "path": "/api/ledger/assignments", "description": "Query actual arm assignments from the ledger (experiment/arm/batch/version filters)"},
+    {"method": "GET", "path": "/api/receipts", "description": "Look up a shunting receipt by receipt_id"},
     {"method": "POST", "path": "/api/router/assign", "description": "Clean meeting request and compute bucket"},
+    {"method": "POST", "path": "/api/router/receipt", "description": "Issue a shunting receipt with boundary decision and ratio-based arm"},
+    {"method": "POST", "path": "/api/shunt/plan", "description": "Dry-run sharding boundary selection and arm allocation without writing the ledger"},
     {"method": "POST", "path": "/api/matrix/arbitrate", "description": "Arbitrate mutex/orthogonal layers"},
     {"method": "POST", "path": "/api/srm/probe", "description": "Chi-square SRM and Welford rate check"},
     {"method": "POST", "path": "/api/breaker/check", "description": "Evaluate no-show circuit breaker"},
@@ -30,7 +34,7 @@ ROUTE_MANIFEST = [
     {"method": "POST", "path": "/api/registry/rollback", "description": "Rollback revision and invalidate caches"},
     {"method": "POST", "path": "/api/ledger/export", "description": "Atomic os.replace ledger JSON export"},
     {"method": "POST", "path": "/api/guard/evaluate", "description": "Helmholtz free-energy OOD guard"},
-    {"method": "POST", "path": "/api/pipeline/route", "description": "End-to-end request routing and ledger append"},
+    {"method": "POST", "path": "/api/pipeline/route", "description": "End-to-end request routing, receipt issuance and ledger append"},
 ]
 
 
@@ -55,8 +59,32 @@ class CoworkHttpHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
 
+    @staticmethod
+    def _request_payload(body: dict[str, Any]) -> dict[str, Any]:
+        """Return the routing request dict.
+
+        Supports both the wrapped envelope ``{"request": {...}, "batch_key": ...}``
+        and a bare request payload. Routing fields placed beside ``request``
+        (e.g. ``batch_key``) are merged into the request; fields inside ``request``
+        take precedence.
+        """
+        inner = body.get("request")
+        if isinstance(inner, dict):
+            outer = {k: v for k, v in body.items() if k != "request"}
+            merged = dict(outer)
+            merged.update(inner)
+            return merged
+        return body
+
     def do_GET(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
+
+        def q(name: str) -> str | None:
+            values = query.get(name)
+            return values[0] if values else None
+
         if path == "/healthz":
             active = self.orchestrator.registry.get_active_revision()
             verify = self.orchestrator.ledger.verify_chain()
@@ -94,6 +122,33 @@ class CoworkHttpHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/ledger/assignments":
+            version_raw = q("version_id")
+            limit_raw = q("limit")
+            report = self.orchestrator.query_assignments(
+                experiment_id=q("experiment_id"),
+                arm=q("arm"),
+                request_id=q("request_id"),
+                batch_key=q("batch_key"),
+                version_id=int(version_raw) if version_raw not in (None, "") else None,
+                config_hash=q("config_hash"),
+                layer_id=q("layer_id"),
+                include_isolated=q("include_isolated") not in ("0", "false", "False"),
+                limit=int(limit_raw) if limit_raw not in (None, "") else 500,
+            )
+            self._send_json(HTTPStatus.OK, report)
+            return
+        if path == "/api/receipts":
+            receipt_id = q("receipt_id") or ""
+            if not receipt_id:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "missing_receipt_id"})
+                return
+            receipt = self.orchestrator.get_receipt(receipt_id)
+            if receipt is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "receipt_not_found", "receipt_id": receipt_id})
+                return
+            self._send_json(HTTPStatus.OK, {"receipt_id": receipt_id, "receipt": receipt})
+            return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "route_not_found", "path": path})
 
     def do_POST(self) -> None:
@@ -115,6 +170,22 @@ class CoworkHttpHandler(BaseHTTPRequestHandler):
                     HTTPStatus.OK,
                     {"cleaned_request": cleaned.to_dict(), "allocations": {k: v.to_dict() for k, v in allocations.items()}},
                 )
+                return
+
+            if path in ("/api/router/receipt", "/api/pipeline/route"):
+                res = self.orchestrator.route_meeting_request(
+                    self._request_payload(body),
+                    query_time_utc=body.get("query_time_utc"),
+                )
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path == "/api/shunt/plan":
+                plan = self.orchestrator.preview_shunt_plan(
+                    self._request_payload(body),
+                    query_time_utc=body.get("query_time_utc"),
+                )
+                self._send_json(HTTPStatus.OK, plan)
                 return
 
             if path == "/api/matrix/arbitrate":
@@ -186,14 +257,6 @@ class CoworkHttpHandler(BaseHTTPRequestHandler):
             if path == "/api/guard/evaluate":
                 guard_res = self.orchestrator.guard.evaluate_request(GuardEvalInput.from_dict(body))
                 self._send_json(HTTPStatus.OK, guard_res.to_dict())
-                return
-
-            if path == "/api/pipeline/route":
-                res = self.orchestrator.route_meeting_request(
-                    body.get("request", body),
-                    query_time_utc=body.get("query_time_utc"),
-                )
-                self._send_json(HTTPStatus.OK, res)
                 return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "route_not_found", "path": path})
